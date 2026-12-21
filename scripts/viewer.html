@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>flowplan</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#16181d;--panel:#1f2229;--line:#2c313b;--txt:#e6e8eb;--dim:#8b93a1;--pending:#6b7280;--running:#3b82f6;--done:#22c55e;--failed:#ef4444;--skipped:#a78bfa;--accent:#ff6d5a}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:13px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#app{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:1fr 360px;height:100vh}
+header{grid-row:1;grid-column:1/3;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;background:var(--line)}
+.badge.running{background:#1e3a8a;color:#bfdbfe}.badge.done{background:#14532d;color:#bbf7d0}.badge.failed,.badge.cancelled{background:#7f1d1d;color:#fecaca}.badge.awaiting_approval{background:#7c2d12;color:#fed7aa}.badge.rejected{background:#4c1d95;color:#ddd6fe}
+select,button,textarea{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+select{padding:4px 6px;max-width:220px}
+button{padding:7px 14px;cursor:pointer;font-weight:600}button:hover{border-color:var(--dim)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.progress{width:140px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}.progress>i{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#3b82f6,#a855f7);background-size:200% 100%;animation:slide 2s linear infinite;transition:width .3s}@keyframes slide{to{background-position:-200% 0}}
+#approval{grid-row:2;grid-column:1/3;display:none;align-items:center;gap:12px;padding:10px 16px;background:#2a1d14;border-bottom:1px solid #7c2d12}
+#approval.show{display:flex}#approval .msg{flex:1}
+#approval textarea{width:380px;height:34px;padding:6px 8px;resize:vertical}
+#canvas{grid-row:3;position:relative;overflow:hidden;background-image:radial-gradient(#2a2e37 1px,transparent 1px);background-size:20px 20px;cursor:grab}
+#canvas.drag{cursor:grabbing}svg{width:100%;height:100%;display:block}
+.node rect.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.node{cursor:pointer}.node:hover rect.box{stroke:var(--dim)}
+.node.sel rect.box{stroke:var(--accent);stroke-width:2}
+.node rect.bar{fill:var(--pending)}
+.node.running rect.bar{fill:var(--running)}.node.done rect.bar{fill:var(--done)}.node.failed rect.bar{fill:var(--failed)}.node.skipped rect.bar{fill:var(--skipped)}
+.node.running rect.box{stroke:url(#gRun);stroke-width:2.5}.node.running rect.bar{fill:url(#gRun)}
+.halo{opacity:.55;animation:breathe 1.6s ease-in-out infinite}.halo.done{opacity:.18;animation:none}.halo.failed{opacity:.45;animation:none}
+@keyframes breathe{50%{opacity:.95}}
+.node.done rect.box{stroke:#1f5f3a}.node.failed rect.box{stroke:var(--failed)}
+.node.running .label{fill:#fff}.pkt{fill:#67e8f9;filter:url(#glowS)}
+.node.skipped rect.box{stroke-dasharray:5 4}
+@keyframes pulse{50%{stroke-width:4;stroke-opacity:.5}}
+.node .label{fill:var(--txt);font-size:13px;font-weight:600}.node .sub{fill:var(--dim);font-size:11px}
+.node .ic{font-size:13px}
+.edge{fill:none;stroke:#3d4350;stroke-width:2}.edge.done{stroke:url(#gDone);stroke-width:2.5}
+.edge.active{stroke:url(#gEdge);stroke-width:3;filter:url(#glowS)}
+@keyframes flow{to{stroke-dashoffset:-13}}
+aside{grid-row:3;border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px 16px}
+aside h2{font-size:14px;margin:0 0 4px}aside h3{font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:.06em;margin:16px 0 6px}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;margin:0;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;max-height:220px;overflow:auto}
+.ev{border-left:2px solid var(--line);padding:4px 0 6px 10px;margin-bottom:4px}.ev.err{border-color:var(--failed)}
+.ev .t{color:var(--dim);font-size:11px}.ev b{color:#93c5fd}
+.dim{color:var(--dim)}.kv{display:grid;grid-template-columns:80px 1fr;gap:3px 8px}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px}
+#zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}#zoom button{padding:4px 10px}
+</style></head><body>
+<div id="app">
+  <header><h1 id="goal">flowplan</h1><span id="rev" class="dim"></span><div class="progress"><i id="prog" style="width:0"></i></div><span id="count" class="dim"></span><span id="phase" class="badge">-</span><select id="runs"></select></header>
+  <div id="approval"><div class="msg"><b>Review the plan.</b> <span class="dim">Click nodes to see details. Claude starts only after you approve.</span></div>
+    <textarea id="fb" placeholder="Changes or notes for Claude (optional)"></textarea>
+    <button id="reject">Request changes</button><button id="approve" class="primary">Approve &amp; run ▶</button></div>
+  <div id="canvas"><svg id="svg"><defs>
+<linearGradient id="gRun" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset=".5" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/>
+<animateTransform attributeName="gradientTransform" type="rotate" values="0 .5 .5;360 .5 .5" dur="2.5s" repeatCount="indefinite"/></linearGradient>
+<linearGradient id="gEdge" x1="0" x2="1"><stop offset="0" stop-color="#22c55e"/><stop offset="1" stop-color="#3b82f6"/></linearGradient>
+<linearGradient id="gDone" x1="0" x2="1"><stop offset="0" stop-color="#16a34a"/><stop offset="1" stop-color="#4ade80"/></linearGradient>
+<filter id="glowB" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="glowS" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs><g id="world"><g id="edges"></g><g id="nodes"></g></g></svg><div id="empty">No plan yet. Ask Claude Code to /flowplan something.</div>
+    <div id="zoom"><button id="zin">+</button><button id="zout">−</button><button id="zfit">Fit</button></div></div>
+  <aside id="side"></aside>
+</div>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const W=220,H=72,GX=290,GY=104,ICON={pending:'○',running:'◉',done:'✓',failed:'✕',skipped:'⤼'};
+let S=null,sel=null,view={x:40,y:40,k:1},fitted=null,es=null,pinned=null;
+function el(tag,attrs={},kids=[],ns){const e=ns?document.createElementNS(NS,tag):document.createElement(tag);for(const k in attrs){if(k==='text')e.textContent=attrs[k];else if(k==='on')for(const ev in attrs.on)e.addEventListener(ev,attrs.on[ev]);else e.setAttribute(k,attrs[k]);}(Array.isArray(kids)?kids:[kids]).forEach(c=>c&&e.appendChild(typeof c==='string'?document.createTextNode(c):c));return e}
+const sv=(t,a,k)=>el(t,a,k,1);const put=(p,...k)=>p.replaceChildren(...k.filter(Boolean));
+const fmt=t=>t?new Date(t).toLocaleTimeString():'';
+const dur=(a,b)=>{if(!a)return'';const s=Math.round(((b?Date.parse(b):Date.now())-Date.parse(a))/1000);return s<60?s+'s':Math.floor(s/60)+'m'+(s%60)+'s'};
+const trunc=(s,n)=>s&&s.length>n?s.slice(0,n-1)+'…':s||'';
+
+function layout(nodes){const by={},lv={};nodes.forEach(n=>by[n.id]=n);
+  const L=id=>lv[id]??(lv[id]=by[id].after.length?1+Math.max(...by[id].after.map(L)):0);nodes.forEach(n=>L(n.id));
+  const cols={};nodes.forEach(n=>(cols[lv[n.id]]=cols[lv[n.id]]||[]).push(n));
+  const maxR=Math.max(...Object.values(cols).map(c=>c.length)),pos={};
+  for(const c in cols){const col=cols[c],off=(maxR-col.length)*GY/2;col.forEach((n,i)=>pos[n.id]={x:c*GX,y:off+i*GY})}
+  return pos}
+
+function render(){
+  const p=S&&S.plan;$('empty').style.display=p?'none':'flex';renderRuns();
+  if(!p){$('nodes').replaceChildren();$('edges').replaceChildren();$('side').replaceChildren();return}
+  document.title=(p.phase==='running'?'▶ ':'')+'flowplan · '+(p.goal||'');
+  $('goal').textContent=p.goal||'(untitled plan)';$('rev').textContent='rev '+p.revision;
+  $('phase').textContent=p.phase.replace('_',' ');$('phase').className='badge '+p.phase;
+  const fin=p.nodes.filter(n=>n.status==='done'||n.status==='skipped').length;
+  $('prog').style.width=(100*fin/p.nodes.length)+'%';$('count').textContent=fin+'/'+p.nodes.length;
+  $('approval').classList.toggle('show',p.phase==='awaiting_approval');
+  const pos=layout(p.nodes),by={};p.nodes.forEach(n=>by[n.id]=n);
+  const pk=[];$('edges').replaceChildren(...p.nodes.flatMap(n=>n.after.map(a=>{const s=pos[a],t=pos[n.id],x1=s.x+W,y1=s.y+H/2,x2=t.x,y2=t.y+H/2,m=(x2-x1)/2;
+    const src=by[a].status,cls=(src==='done'||src==='skipped')?(n.status==='running'?'active':n.status==='done'?'done':''):'',eid='e_'+a+'_'+n.id;
+    const d=`M${x1},${y1} C${x1+m},${y1} ${x2-m},${y2} ${x2},${y2}`;
+    if(cls==='active')for(let i=0;i<3;i++)pk.push(sv('circle',{class:'pkt',r:3.5},[sv('animateMotion',{dur:'1.2s',begin:(i*0.4)+'s',repeatCount:'indefinite',path:d})]));
+    return sv('path',{class:'edge '+cls,id:eid,d})})),...pk);
+  $('nodes').replaceChildren(...p.nodes.map(n=>{const {x,y}=pos[n.id];
+    const sub=[n.tool,n.status==='running'||n.endedAt?dur(n.startedAt,n.endedAt):''].filter(Boolean).join(' · ')||n.id;
+    return sv('g',{class:`node ${n.status}${sel===n.id?' sel':''}`,transform:`translate(${x},${y})`,on:{mousedown:e=>{e.stopPropagation();sel=n.id;render()}}},[
+      ['running','done','failed'].includes(n.status)?sv('rect',{class:'halo '+n.status,x:-4,y:-4,width:W+8,height:H+8,rx:14,fill:n.status==='running'?'url(#gRun)':n.status==='done'?'#22c55e':'#ef4444',filter:'url(#glowB)'}):null,
+      sv('rect',{class:'box',width:W,height:H,rx:10}),sv('rect',{class:'bar',width:6,height:H-16,x:6,y:8,rx:3}),
+      sv('text',{class:'ic',x:22,y:28,fill:`var(--${n.status})`,text:ICON[n.status]||'○'}),
+      sv('text',{class:'label',x:40,y:28,text:trunc(n.label,24)},[sv('title',{text:n.label})]),
+      sv('text',{class:'sub',x:40,y:50,'data-id':n.id,text:trunc(sub,30)})])}));
+  if(fitted!==p.id+':'+p.revision){fitted=p.id+':'+p.revision;fit(pos)}
+  renderSide(p,by)}
+
+function renderSide(p,by){const n=sel&&by[sel],ev=S.events,side=$('side');
+  if(!n){const recent=ev.filter(e=>e.type==='tool'||e.type==='node'||e.type==='decision').slice(-40).reverse();
+    put(side,el('h2',{text:'Activity'}),el('div',{class:'dim',text:p.phase==='awaiting_approval'?'Plan ready for review. Click a node for details.':'Click a node to inspect its data.'}),
+      p.summary?el('div',{},[el('h3',{text:'Summary'}),el('pre',{text:p.summary})]):null,
+      el('h3',{text:'Recent'}),...(recent.length?recent.map(evEl):[el('div',{class:'dim',text:'Nothing yet.'})]));return}
+  const calls=ev.filter(e=>e.type==='tool'&&(e.nodes||[]).includes(n.id));
+  put(side,el('div',{class:'dim',text:'#'+n.id}),el('h2',{text:n.label}),
+    el('div',{class:'kv'},[el('span',{class:'dim',text:'Status'}),el('span',{text:n.status,style:`color:var(--${n.status})`}),
+      el('span',{class:'dim',text:'Tool'}),el('span',{text:n.tool||'-'}),el('span',{class:'dim',text:'After'}),el('span',{text:n.after.join(', ')||'(start)'}),
+      el('span',{class:'dim',text:'Time'}),el('span',{text:n.startedAt?fmt(n.startedAt)+' · '+dur(n.startedAt,n.endedAt):'-'})]),
+    n.description?el('div',{},[el('h3',{text:'What it does'}),el('div',{text:n.description})]):null,
+    n.input?el('div',{},[el('h3',{text:'Input'}),el('pre',{text:n.input})]):null,
+    n.output?el('div',{},[el('h3',{text:n.status==='failed'?'Error':'Output'}),el('pre',{text:n.output})]):null,
+    el('h3',{text:`Tool calls (${calls.length})`}),...(calls.length?calls.slice().reverse().map(evEl):[el('div',{class:'dim',text:'None yet.'})]),
+    el('div',{style:'margin-top:14px'},[el('button',{text:'← Back to activity',on:{click:()=>{sel=null;render()}}})]))}
+
+function evEl(e){if(e.type==='tool')return el('div',{class:'ev'+(e.error?' err':'')},[el('div',{class:'t',text:fmt(e.ts)+(e.nodes&&e.nodes.length?' · '+e.nodes.join(','):'')}),el('b',{text:e.tool}),' ',el('span',{text:e.input}),e.output?el('pre',{text:e.output,style:'margin-top:4px;max-height:90px'}):null]);
+  if(e.type==='node')return el('div',{class:'ev'},[el('div',{class:'t',text:fmt(e.ts)}),el('span',{text:`${e.node} → `}),el('span',{text:e.status,style:`color:var(--${e.status})`})]);
+  return el('div',{class:'ev'},[el('div',{class:'t',text:fmt(e.ts)}),el('span',{text:`${e.action}${e.feedback?': '+e.feedback:''}`})])}
+
+function renderRuns(){const r=$('runs'),cur=S&&S.run;const opts=[el('option',{value:'',text:'● Follow latest'})].concat((S?S.runs:[]).map(x=>el('option',{value:x.id,text:`${x.id.slice(4,8).replace(/(..)(..)/,'$2/$1')} ${x.id.slice(8,12).replace(/(..)/,'$1:')} · ${trunc(x.goal||'',28)}`})));
+  r.replaceChildren(...opts);r.value=pinned||''}
+$('runs').onchange=e=>{pinned=e.target.value||null;sel=null;fitted=null;connect()};
+
+function apply(){$('world').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`)}
+function fit(pos){const ps=Object.values(pos);if(!ps.length)return;const c=$('canvas').getBoundingClientRect();
+  const w=Math.max(...ps.map(p=>p.x))+W,h=Math.max(...ps.map(p=>p.y))+H;view.k=Math.min(1.2,(c.width-80)/w,(c.height-80)/h);
+  view.x=(c.width-w*view.k)/2;view.y=(c.height-h*view.k)/2;apply()}
+const cv=$('canvas');let drag=null;
+cv.onmousedown=e=>{drag={x:e.clientX-view.x,y:e.clientY-view.y,moved:0};cv.classList.add('drag')};
+onmousemove=e=>{if(!drag)return;view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;drag.moved++;apply()};
+onmouseup=()=>{if(drag&&drag.moved<3&&sel){sel=null;render()}drag=null;cv.classList.remove('drag')};
+function zoom(f,cx,cy){const r=cv.getBoundingClientRect();cx??=r.width/2;cy??=r.height/2;const k=Math.min(3,Math.max(.2,view.k*f));view.x=cx-(cx-view.x)*k/view.k;view.y=cy-(cy-view.y)*k/view.k;view.k=k;apply()}
+cv.onwheel=e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoom(e.deltaY<0?1.1:1/1.1,e.clientX-r.left,e.clientY-r.top)};
+$('zin').onclick=()=>zoom(1.2);$('zout').onclick=()=>zoom(1/1.2);$('zfit').onclick=()=>{fitted=null;render()};
+['zin','zout','zfit'].forEach(i=>$(i).onmousedown=e=>e.stopPropagation());
+
+async function decide(action){const fb=$('fb').value;if(action==='reject'&&!fb.trim()){$('fb').focus();$('fb').placeholder='Tell Claude what to change…';return}
+  await fetch('/api/decision'+(pinned?'?run='+pinned:''),{method:'POST',body:JSON.stringify({action,feedback:fb})});$('fb').value=''}
+$('approve').onclick=()=>decide('approve');$('reject').onclick=()=>decide('reject');
+
+function connect(){if(es)es.close();es=new EventSource('/api/stream'+(pinned?'?run='+pinned:''));
+  es.onmessage=m=>{const n=JSON.parse(m.data);if(S&&n.run!==S.run){sel=null;fitted=null}S=n;render()}}
+connect();setInterval(()=>{if(!S||!S.plan)return;S.plan.nodes.filter(n=>n.status==='running').forEach(n=>{const t=document.querySelector(`text.sub[data-id="${CSS.escape(n.id)}"]`);if(t)t.textContent=trunc([n.tool,dur(n.startedAt)].filter(Boolean).join(' · '),30)})},1000);
+addEventListener('resize',()=>{fitted=null;render()});
+</script></body></html>
