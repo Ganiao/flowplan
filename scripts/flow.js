@@ -45,7 +45,7 @@ async function ensureServer() {
 }
 
 function openBrowser(url) {
-  if (process.env.FLOWPLAN_NO_OPEN) return;
+  if (process.env.FLOWPLAN_NO_OPEN || process.argv.includes('--no-open')) return;
   const c = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
   try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
 }
@@ -70,7 +70,7 @@ function setNode(status, field) {
   switch (cmd) {
     case 'init': {
       C.ensure();
-      const p = readInput(args[0]); validate(p);
+      const p = readInput(args.find(a => a !== '--no-open')); validate(p);
       const slug = (p.goal || 'plan').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30).replace(/-$/, '');
       const id = now().replace(/[-:T]/g, '').slice(0, 14) + '-' + slug;
       fs.mkdirSync(C.runDir(id), { recursive: true });

@@ -20,7 +20,8 @@ node $F init - <<'EOF'
 EOF
 ```
 - 4–12 nodes, each one verifiable outcome. `after` = dependencies (independent branches allowed). Short ids.
-- The viewer opens in the browser. Tell the user in ONE line: "Plan is in the viewer, approve to run." Don't restate the plan in chat.
+- **Where to show it:** if you have a built-in browser / preview pane tool (e.g. Claude desktop app's `Claude_Browser` navigate or preview tools), run `init --no-open -` and open `http://localhost:4747` in that pane so the user sees it inside the app. Otherwise plain `init -` opens their system browser.
+- Tell the user in ONE line: "Plan is in the viewer, approve to run." Don't restate the plan in chat.
 
 ## 2. Wait for approval (never execute before APPROVED)
 `node $F wait` (Bash timeout 600000). Output:
