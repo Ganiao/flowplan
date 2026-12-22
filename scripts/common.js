@@ -2,7 +2,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const ROOT = process.env.FLOWPLAN_HOME || path.join(os.homedir(), '.flowplan');
 const RUNS = path.join(ROOT, 'runs');
 const PORT = +process.env.FLOWPLAN_PORT || 4747;
-const VERSION = '5';
+const VERSION = '6';
 
 const ensure = () => fs.mkdirSync(RUNS, { recursive: true });
 const currentId = () => { try { return fs.readFileSync(path.join(ROOT, 'current'), 'utf8').trim() || null; } catch { return null; } };
@@ -34,5 +34,28 @@ function listRuns(limit = 20) {
   } catch { return []; }
 }
 
-module.exports = { VERSION, ROOT, RUNS, PORT, ensure, currentId, setCurrent, runDir, planFile, eventsFile,
+function check(p) { // throws on a bad plan
+  if (!p || !Array.isArray(p.nodes) || !p.nodes.length) throw new Error('plan needs nodes[]');
+  const by = new Map();
+  for (const n of p.nodes) {
+    if (!n.id || !n.label) throw new Error('each node needs id+label');
+    if (by.has(n.id)) throw new Error('duplicate id ' + n.id);
+    by.set(n.id, n); n.after = n.after || [];
+  }
+  const seen = {}, visit = id => {
+    if (seen[id] === 1) throw new Error('cycle at ' + id);
+    if (seen[id]) return;
+    seen[id] = 1;
+    for (const a of by.get(id).after) { if (!by.has(a)) throw new Error(`${id}.after -> unknown ${a}`); visit(a); }
+    seen[id] = 2;
+  };
+  p.nodes.forEach(n => visit(n.id));
+}
+function downstream(p, id) { // the step plus everything that depends on it
+  const out = new Set([id]); let grew = true;
+  while (grew) { grew = false; for (const n of p.nodes) if (!out.has(n.id) && n.after.some(a => out.has(a))) { out.add(n.id); grew = true; } }
+  return out;
+}
+
+module.exports = { check, downstream, VERSION, ROOT, RUNS, PORT, ensure, currentId, setCurrent, runDir, planFile, eventsFile,
   loadPlan, savePlan, appendEvent, readEvents, clip, listRuns };

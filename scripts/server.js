@@ -65,7 +65,63 @@ function askClaude(prompt, cwd) {
 }
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 
+// Other websites open in the same browser must not be able to approve plans or read them.
+function allowed(req) {
+  const host = req.headers.host || '';
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return false; // any port, so SSH tunnels work
+  if (req.headers.origin && req.headers.origin !== 'http://' + host) return false;
+  return !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) || (req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate');
+}
+const fail = m => { throw Object.assign(new Error(m), { user: 1 }); };
+const text = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+const nodeOf = (p, id) => p.nodes.find(n => n.id === id) || fail('unknown step');
+const ACTIONS = {
+  answer(p, { node, answer }) {
+    const n = nodeOf(p, node);
+    if (p.phase !== 'running' || n.status !== 'running') fail('this step is not waiting for you');
+    n.answer = text(answer, 2000) || 'Done'; n.output = n.answer; n.status = 'done'; n.endedAt = new Date().toISOString();
+    return [{ type: 'node', node, status: 'done' }];
+  },
+  pause(p, { on }) { if (p.phase !== 'running') fail('nothing is running'); p.paused = !!on; return [{ type: 'user', text: on ? 'You paused the run' : 'You resumed the run' }]; },
+  hold(p, { node, on }) { const n = nodeOf(p, node); if (n.status !== 'pending') fail('this step already started'); n.hold = !!on; if (!on) delete n.waiting; return []; },
+  note(p, { node, note }) { const n = nodeOf(p, node); if (n.status !== 'pending') fail('this step already started'); n.note = text(note, 500); return []; },
+  retry(p, { node, hint }) {
+    const n = nodeOf(p, node), set = C.downstream(p, node);
+    if (!['running', 'done', 'failed'].includes(p.phase) || !['done', 'failed', 'skipped'].includes(n.status)) fail('this step cannot be retried now');
+    if (p.nodes.some(x => set.has(x.id) && x.status === 'running')) fail('a later step is still running; wait for it or pause first');
+    for (const x of p.nodes) if (set.has(x.id)) { x.status = 'pending'; for (const k of ['startedAt', 'endedAt', 'output', 'input', 'answer', 'files', 'waiting']) delete x[k]; }
+    p.phase = 'running'; delete p.finishedAt; delete p.summary;
+    p.inbox = [...(p.inbox || []).filter(x => x.node !== node), { node, hint: text(hint, 1000) }];
+    return [{ type: 'user', text: `You asked to retry “${n.label}”${hint ? ': ' + text(hint, 300) : ''}` }];
+  },
+  edit(p, { node, label, description, after }) {
+    const n = nodeOf(p, node), l = text(label, 60), d = text(description, 200), was = [];
+    if (!l) fail('the step needs a name');
+    if (l !== n.label) was.push(`renamed to "${l}"`);
+    if (d !== (n.description || '')) was.push(`now means "${d}"`);
+    if (Array.isArray(after) && [...after].sort().join() !== [...n.after].sort().join()) { was.push(`runs after ${after.join('+') || 'nothing'}`); n.after = after.map(String); }
+    n.label = l; n.description = d;
+    if (was.length) p.edits.push(`${node} ${was.join(', ')}`);
+    return [];
+  },
+  remove(p, { node }) {
+    const n = nodeOf(p, node);
+    p.nodes = p.nodes.filter(x => x !== n);
+    for (const x of p.nodes) if (x.after.includes(node)) x.after = [...new Set(x.after.flatMap(a => (a === node ? n.after : [a])))];
+    p.edits.push(`removed ${node} "${n.label}"`); return [];
+  },
+  add(p, { after }) {
+    let i = 1; while (p.nodes.some(n => n.id === 'u' + i)) i++;
+    const id = 'u' + i;
+    if (after) { nodeOf(p, after); for (const x of p.nodes) x.after = x.after.map(a => (a === after ? id : a)); }
+    p.nodes.splice(after ? p.nodes.findIndex(n => n.id === after) + 1 : p.nodes.length, 0, { id, label: 'New step', description: '', after: after ? [after] : [], status: 'pending' });
+    p.edits.push(`added ${id} after ${after || 'nothing'}`); return [];
+  },
+};
+const IMG = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+
 http.createServer((req, res) => {
+  if (!allowed(req)) return json(res, 403, { error: 'forbidden' });
   const u = url.parse(req.url, true), run = u.query.run || null;
   if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html' }); return fs.createReadStream(html).pipe(res); }
   if (u.pathname === '/api/ping') return json(res, 200, { ok: 1, v: C.VERSION });
@@ -82,6 +138,27 @@ http.createServer((req, res) => {
     tick();
     const t = setInterval(tick, 300), hb = setInterval(() => res.write(': hb\n\n'), 15000);
     req.on('close', () => { clearInterval(t); clearInterval(hb); });
+    return;
+  }
+  if (u.pathname === '/api/file') { // only files Claude attached to a step with --files
+    try {
+      const p = C.loadPlan(run || C.currentId()), f = nodeOf(p, u.query.node).files[+u.query.i], ext = path.extname(f).toLowerCase(), size = fs.statSync(f).size;
+      if (size > 20e6) fail('file too large to show');
+      const h = { 'content-type': IMG[ext] || 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'cache-control': 'no-cache' };
+      const b = fs.readFileSync(f); res.writeHead(200, h); return res.end(IMG[ext] ? b : b.subarray(0, 200000));
+    } catch (e) { return json(res, 404, { error: 'file not available' }); }
+  }
+  if (u.pathname.startsWith('/api/do/') && req.method === 'POST') {
+    let b = ''; req.on('data', c => b += c).on('end', () => {
+      try {
+        const name = u.pathname.slice(8); if (!Object.hasOwn(ACTIONS, name)) return json(res, 404, { error: 'not found' });
+        const id = run || C.currentId(), p = C.loadPlan(id);
+        if (['edit', 'remove', 'add'].includes(name) && p.phase !== 'awaiting_approval') fail('the plan can only be edited before you approve it');
+        p.edits = p.edits || [];
+        const ev = ACTIONS[name](p, JSON.parse(b || '{}')); C.check(p);
+        C.savePlan(id, p); ev.forEach(e => C.appendEvent(id, e)); json(res, 200, { ok: 1 });
+      } catch (e) { json(res, 400, { error: e.message }); }
+    });
     return;
   }
   if (u.pathname === '/api/ask' && req.method === 'POST') {

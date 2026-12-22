@@ -11,26 +11,7 @@ function readInput(a) {
   try { return JSON.parse(raw); } catch (e) { die('bad JSON: ' + e.message); }
 }
 
-function validate(p) {
-  if (!p || !Array.isArray(p.nodes) || !p.nodes.length) die('plan needs nodes[]');
-  const ids = new Set();
-  for (const n of p.nodes) {
-    if (!n.id || !n.label) die('each node needs id+label');
-    if (ids.has(n.id)) die('duplicate id ' + n.id);
-    ids.add(n.id);
-  }
-  for (const n of p.nodes) {
-    n.after = n.after || [];
-    for (const a of n.after) if (!ids.has(a)) die(`${n.id}.after -> unknown ${a}`);
-  }
-  // cycle check
-  const seen = {}, visit = id => {
-    if (seen[id] === 1) die('cycle at ' + id);
-    if (seen[id] === 2) return;
-    seen[id] = 1; p.nodes.find(n => n.id === id).after.forEach(visit); seen[id] = 2;
-  };
-  p.nodes.forEach(n => visit(n.id));
-}
+function validate(p) { try { C.check(p); } catch (e) { die(e.message); } }
 
 // resolves: false (no server) | 'old' (different version) | true (current)
 const ping = () => new Promise(r => {
@@ -71,20 +52,38 @@ function openBrowser(url) {
   try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
 }
 
+const edits = p => ((p.edits || []).length ? '\nUSER EDITED THE PLAN: ' + p.edits.join('; ') : '');
 function cur() { const id = C.currentId(); if (!id) die('no active plan'); return [id, C.loadPlan(id)]; }
 function node(p, id) { const n = p.nodes.find(n => n.id === id); if (!n) die('unknown node ' + id); return n; }
 const ready = p => p.nodes.filter(n => n.status === 'pending' && n.after.every(a => ['done', 'skipped'].includes(node(p, a).status))).map(n => n.id);
 
-function setNode(status, field) {
-  const [id, p] = cur();
+// Things the user did in the viewer that Claude has not heard about yet. Printed once.
+function news(id, p) {
+  const m = p.inbox || []; if (!m.length) return '';
+  p.inbox = []; C.savePlan(id, p);
+  return '\n' + m.map(x => `RETRY ${x.node}${x.hint ? ' hint: ' + x.hint : ''}`).join('\n');
+}
+async function setNode(status, field) {
+  let files = null; const fi = args.indexOf('--files');
+  if (fi >= 0) files = args.splice(fi, 2)[1];
+  let [id, p] = cur();
   if (p.phase !== 'running') die('plan not approved (phase=' + p.phase + ')');
-  const n = node(p, args[0]);
+  let n = node(p, args[0]);
+  if (status === 'running') { // the user can pause the run, or put a stop in front of one step
+    for (const t0 = Date.now(); p.paused || n.hold;) {
+      if (n.waiting !== true) { n.waiting = true; C.savePlan(id, p); }
+      if (Date.now() - t0 > (+process.env.FLOWPLAN_HOLD || 100) * 1000) { console.log('HOLD user paused before ' + n.id); process.exit(3); }
+      await new Promise(r => setTimeout(r, 700));
+      p = C.loadPlan(id); n = node(p, args[0]);
+      if (p.phase !== 'running') die('plan is ' + p.phase);
+    }
+    delete n.waiting; n.startedAt = now(); delete n.endedAt; delete n.output; delete n.answer;
+  } else n.endedAt = now();
   n.status = status;
   if (args[1] != null) n[field] = C.clip(args.slice(1).join(' '), 2000);
-  if (status === 'running') n.startedAt = now(); else n.endedAt = now();
+  if (files) n.files = files.split(',').map(f => path.resolve(f.trim())).filter(f => fs.existsSync(f) || console.log('missing file ' + f));
   C.savePlan(id, p); C.appendEvent(id, { type: 'node', node: n.id, status });
-  const r = ready(p);
-  console.log(`ok ${n.id}=${status}` + (status !== 'running' ? ` next:${r.join(',') || '-'}` : ''));
+  console.log(`ok ${n.id}=${status}` + (status !== 'running' ? ` next:${ready(p).join(',') || '-'}` : n.note ? ' user note: ' + n.note : '') + news(id, p));
 }
 
 (async () => {
@@ -110,9 +109,9 @@ function setNode(status, field) {
       const p = readInput(args.find(a => a !== '--keep-approval')); validate(p);
       p.nodes.forEach(n => {
         const o = old.nodes.find(x => x.id === n.id);
-        Object.assign(n, o && old.phase === 'running' ? { status: o.status, input: o.input, output: o.output, startedAt: o.startedAt, endedAt: o.endedAt } : { status: 'pending' });
+        Object.assign(n, o && old.phase === 'running' ? { ...o, ...n, status: o.status } : { note: o && o.note, hold: o && o.hold, status: 'pending' });
       });
-      const np = { ...old, ...p, revision: old.revision + 1, feedback: null, phase: keep && old.phase === 'running' ? 'running' : 'awaiting_approval' };
+      const np = { ...old, ...p, revision: old.revision + 1, feedback: null, edits: [], phase: keep && old.phase === 'running' ? 'running' : 'awaiting_approval' };
       C.savePlan(id, np); C.appendEvent(id, { type: 'plan', revision: np.revision });
       await ensureServer();
       console.log(`ok rev${np.revision} ${np.phase}`);
@@ -123,8 +122,8 @@ function setNode(status, field) {
       const [id] = cur();
       while (Date.now() - t0 < limit) {
         const p = C.loadPlan(id);
-        if (p.phase === 'running') { console.log('APPROVED' + (p.feedback ? ' note: ' + p.feedback : '') + ` start:${ready(p).join(',')}`); process.exit(0); }
-        if (p.phase === 'rejected') { console.log('CHANGES: ' + (p.feedback || '(none given)')); process.exit(2); }
+        if (p.phase === 'running') { console.log('APPROVED' + (p.feedback ? ' note: ' + p.feedback : '') + ` start:${ready(p).join(',')}` + edits(p)); process.exit(0); }
+        if (p.phase === 'rejected') { console.log('CHANGES: ' + (p.feedback || '(none given)') + edits(p)); process.exit(2); }
         if (p.phase === 'cancelled') { console.log('CANCELLED'); process.exit(4); }
         await new Promise(r => setTimeout(r, 800));
       }
@@ -136,16 +135,35 @@ function setNode(status, field) {
       C.savePlan(id, p); C.appendEvent(id, { type: 'decision', action: cmd, feedback: p.feedback });
       console.log('ok ' + p.phase); break;
     }
-    case 'start': setNode('running', 'input'); break;
-    case 'done': setNode('done', 'output'); break;
-    case 'fail': setNode('failed', 'output'); break;
-    case 'skip': setNode('skipped', 'output'); break;
+    case 'start': await setNode('running', 'input'); break;
+    case 'done': await setNode('done', 'output'); break;
+    case 'fail': await setNode('failed', 'output'); break;
+    case 'skip': await setNode('skipped', 'output'); break;
     case 'finish': {
       const [id, p] = cur();
       p.phase = p.nodes.some(n => n.status === 'failed') ? 'failed' : 'done';
       p.summary = args.join(' ') || null; p.finishedAt = now();
       C.savePlan(id, p); C.appendEvent(id, { type: 'finish', phase: p.phase });
       console.log('ok ' + p.phase); break;
+    }
+    case 'answer': { // wait for the user to finish a "your turn" step in the viewer
+      const limit = (+args[1] || 570) * 1000, t0 = Date.now();
+      while (Date.now() - t0 < limit) {
+        const [id, p] = cur(), n = node(p, args[0]);
+        if (p.phase !== 'running') { console.log('STOPPED ' + p.phase); process.exit(4); }
+        if (n.status === 'done') { console.log(`ANSWER ${n.id}: ${n.answer || n.output || 'done'} next:${ready(p).join(',') || '-'}` + news(id, p)); process.exit(0); }
+        await new Promise(r => setTimeout(r, 800));
+      }
+      console.log('WAITING'); process.exit(3);
+    }
+    case 'listen': { // after a failure or the end: wait for the user to press Retry
+      const limit = (+args[0] || 570) * 1000, t0 = Date.now();
+      while (Date.now() - t0 < limit) {
+        const [id, p] = cur(), t = news(id, p);
+        if (t) { console.log(t.trim() + ` next:${ready(p).join(',') || '-'}`); process.exit(0); }
+        await new Promise(r => setTimeout(r, 800));
+      }
+      console.log('WAITING'); process.exit(3);
     }
     case 'note': { // optional one-line reasoning note, attached to running step(s)
       const [id, p] = cur();
@@ -164,6 +182,6 @@ function setNode(status, field) {
     case 'open': await ensureServer(); openBrowser(`http://localhost:${C.PORT}/`); console.log('ok'); break;
     case 'serve': require('./server.js'); break;
     default:
-      console.log('usage: flow.js init|revise|wait|approve|reject|start|done|fail|skip|note|finish|cancel|status|open');
+      console.log('usage: flow.js init|revise|wait|approve|reject|start|done|fail|skip|note|answer|listen|finish|cancel|status|open');
   }
 })();
