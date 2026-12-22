@@ -4,6 +4,10 @@ n8n-style plan viewer for Claude Code. Claude drafts a plan as a flow graph, you
 
 ![flowplan running](docs/running.png)
 
+Light theme (toggle top-right):
+
+![flowplan light](docs/light.png)
+
 ## Install
 ```bash
 git clone https://github.com/Ganiao/flowplan && node flowplan/install.js
