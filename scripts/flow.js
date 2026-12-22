@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // flowplan CLI. Output is deliberately terse (one line) to save tokens.
-const fs = require('fs'), path = require('path'), http = require('http'), { spawn } = require('child_process');
+const fs = require('fs'), path = require('path'), http = require('http'), { spawn, execSync } = require('child_process');
 const C = require('./common');
 const [cmd, ...args] = process.argv.slice(2);
 const die = (m, code = 1) => { console.log('ERR ' + m); process.exit(code); };
@@ -32,16 +32,37 @@ function validate(p) {
   p.nodes.forEach(n => visit(n.id));
 }
 
+// resolves: false (no server) | 'old' (different version) | true (current)
 const ping = () => new Promise(r => {
-  const q = http.get({ host: '127.0.0.1', port: C.PORT, path: '/api/ping', timeout: 400 }, s => { s.resume(); r(s.statusCode === 200); });
+  const q = http.get({ host: '127.0.0.1', port: C.PORT, path: '/api/ping', timeout: 400 }, s => {
+    let b = ''; s.on('data', c => b += c).on('end', () => { try { r(JSON.parse(b).v === C.VERSION ? true : 'old'); } catch { r('old'); } });
+  });
   q.on('error', () => r(false)); q.on('timeout', () => { q.destroy(); r(false); });
 });
+const shutdown = () => new Promise(r => { const q = http.request({ host: '127.0.0.1', port: C.PORT, path: '/api/shutdown', method: 'POST', timeout: 800 }, s => { s.resume(); s.on('end', r); }); q.on('error', r); q.on('timeout', () => { q.destroy(); r(); }); q.end(); });
 
 async function ensureServer() {
-  if (await ping()) return;
+  const st = await ping();
+  if (st === true) return;
+  if (st === 'old') {
+    await shutdown();
+    for (let i = 0; i < 15 && await ping(); i++) await new Promise(r => setTimeout(r, 100));
+    if (await ping()) { killPort(); for (let i = 0; i < 15 && await ping(); i++) await new Promise(r => setTimeout(r, 100)); }
+  }
   spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore' }).unref();
-  for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 100)); if (await ping()) return; }
+  for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 100)); if (await ping() === true) return; }
   die('viewer server failed to start');
+}
+
+function killPort() { // fallback for servers too old to accept /api/shutdown
+  const sh = c => { try { return execSync(c, { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } };
+  if (process.platform === 'win32') {
+    const pids = new Set(sh('netstat -ano -p tcp').split('\n').filter(l => l.includes('127.0.0.1:' + C.PORT + ' ') && /LISTENING/.test(l)).map(l => l.trim().split(/\s+/).pop()));
+    pids.forEach(p => sh('taskkill /PID ' + p + ' /F'));
+  } else {
+    const pids = sh(`lsof -ti tcp:${C.PORT} -sTCP:LISTEN`).split(/\s+/).filter(Boolean);
+    if (pids.length) pids.forEach(p => { try { process.kill(+p); } catch {} }); else sh(`fuser -k ${C.PORT}/tcp`);
+  }
 }
 
 function openBrowser(url) {

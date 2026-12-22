@@ -93,6 +93,17 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono
 .lrow.note .c{color:var(--txt);font-style:italic}.lrow.note .h{box-shadow:inset 3px 0 0 #a855f7}.lrow.err .h{box-shadow:inset 3px 0 0 var(--failed)}
 .lrow.side .h{grid-template-columns:56px 1fr 14px;padding:7px 0}.lrow.side .det{padding:2px 0 12px}
 #tools,#legend{bottom:58px}#canvas.dopen #tools,#canvas.dopen #legend{display:none}
+
+/* ask about this step */
+.chat{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.msg{max-width:92%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.5}
+.msg.q{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.msg.a{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.err{border-color:var(--failed);color:var(--failed)}
+.msg.wait{color:var(--dim)}.msg.wait i{display:inline-block;width:5px;height:5px;margin:0 1.5px;border-radius:50%;background:var(--dim);animation:blink 1s infinite}.msg.wait i:nth-child(2){animation-delay:.2s}.msg.wait i:nth-child(3){animation-delay:.4s}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.sugg button{font-size:12px;font-weight:500;padding:4px 10px;border-radius:99px;color:var(--dim)}
+.askrow{display:flex;gap:6px;align-items:flex-end}.askrow textarea{flex:1;min-height:38px;max-height:120px;padding:9px 11px;resize:none;background:var(--card2);line-height:18px}
+.askrow button{height:38px}.hint{font-size:11px;color:var(--faint);margin-top:6px}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:3px solid var(--surface)}
 </style></head><body>
 <div id="app">
@@ -208,12 +219,13 @@ function evRow(e,by){const lbl=id=>by[id]?by[id].label:id;
 
 function renderSide(p,by){const ev=S.events,side=$('side'),n=sel&&by[sel];
   if(!n){const c=s=>p.nodes.filter(x=>x.status===s).length;
-    const recent=ev.filter(e=>e.type!=='tool').slice(-60).reverse();
+    const recent=ev.filter(e=>!['tool','qa','ask'].includes(e.type)).slice(-60).reverse();
     put(side,el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Goal'}),el('div',{style:'font-weight:600;font-size:14px;line-height:1.4',text:p.goal||'(untitled)'})]),
       el('div',{class:'sec'},[el('div',{class:'grid4'},[['Done',c('done')+c('skipped'),'done'],['Running',c('running'),'running'],['Pending',c('pending'),'pending'],['Failed',c('failed'),'failed']].map(([l,v,s])=>el('div',{class:'cnt'},[el('b',{text:String(v),style:v&&s!=='pending'?`color:var(--${s})`:null}),el('span',{text:l})])))]),
       p.summary?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Summary'}),el('div',{class:'box2',text:p.summary})]):null,
       el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Timeline'}),recent.length?el('div',{class:'tl'},recent.map(e=>evRow(e,by))):el('div',{class:'dim',text:'Nothing yet.'})]));return}
   const calls=ev.filter(e=>(e.type==='tool'||e.type==='note')&&(e.nodes||[]).includes(n.id)),st=n.status;
+  const af=document.activeElement===askTa,ss=askTa.selectionStart,se=askTa.selectionEnd;
   put(side,el('div',{class:'sec'},[el('button',{class:'back',text:'← Overview',on:{click:()=>{sel=null;render()}}})]),
     el('div',{class:'sec'},[el('div',{class:'ph'},[el('div',{class:'tile-l'},[icon(kind(n.tool))]),el('div',{class:'t'},[el('h2',{text:n.label}),el('span',{class:'pill '+st,text:STATUS[st]})])])]),
     el('div',{class:'sec'},[el('div',{class:'kv'},[el('span',{class:'k',text:'Step'}),el('span',{text:`${p.nodes.indexOf(n)+1} of ${p.nodes.length}`}),
@@ -224,7 +236,29 @@ function renderSide(p,by){const ev=S.events,side=$('side'),n=sel&&by[sel];
     n.description?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'What it does'}),el('div',{class:'box2',text:n.description})]):null,
     n.input?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Input'}),el('pre',{text:n.input})]):null,
     n.output?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:st==='failed'?'Error':'Output'}),el('pre',{text:n.output,style:st==='failed'?'border-color:var(--failed)':null})]):null,
-    el('div',{class:'sec'},[el('div',{class:'eyebrow',text:`What the AI did · ${calls.length}`}),calls.length?el('div',{},calls.map(e=>logRow(e,by,true))):el('div',{class:'dim',text:st==='pending'?'Not started yet.':'Nothing recorded.'})]))}
+    askSection(n,p),
+    el('div',{class:'sec'},[el('div',{class:'eyebrow',text:`What the AI did · ${calls.length}`}),calls.length?el('div',{},calls.map(e=>logRow(e,by,true))):el('div',{class:'dim',text:st==='pending'?'Not started yet.':'Nothing recorded.'})]));
+  if(af){askTa.focus();askTa.setSelectionRange(ss,se)}}
+
+
+/* ask about this step (answered by a separate read-only Claude) */
+const asking={};
+const askTa=el('textarea',{rows:'1',placeholder:'Ask anything about this step…'});
+const askBtn=el('button',{class:'primary',text:'Ask'});
+askTa.addEventListener('input',()=>{askTa.style.height='auto';askTa.style.height=Math.min(120,askTa.scrollHeight)+'px'});
+askTa.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
+askBtn.onclick=()=>ask();
+async function ask(q){q=(q??askTa.value).trim();const node=sel;if(!q||!node||asking[node])return;
+  asking[node]=q;askTa.value='';askTa.style.height='';render();
+  try{const r=await (await fetch('/api/ask'+(pinned?'?run='+pinned:''),{method:'POST',body:JSON.stringify({node,question:q})})).json();if(r.error&&!S.events.some(e=>e.type==='qa'&&e.q===q))alert('Ask failed: '+r.error)}
+  catch(e){}finally{delete asking[node];render()}}
+function askSection(n,p){const qa=S.events.filter(e=>e.type==='qa'&&e.node===n.id),pend=asking[n.id];
+  const sug=n.status==='pending'?['What will this step do?','Why is it needed?','What could go wrong?']:n.status==='running'?['What is it doing right now?','How long will it take?','Is it going OK?']:['Explain the result simply','Why did it do it this way?','What happened here?'];
+  return el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Ask about this step'}),
+    qa.length||pend?el('div',{class:'chat'},[...qa.flatMap(e=>[el('div',{class:'msg q',text:e.q}),el('div',{class:'msg a'+(e.error?' err':''),text:e.a||('Could not answer: '+e.error)})]),
+      pend?el('div',{class:'msg q',text:pend}):null,pend?el('div',{class:'msg a wait'},['Thinking ',el('i'),el('i'),el('i')]):null]):
+      el('div',{class:'sugg'},sug.map(t=>el('button',{text:t,on:{click:()=>ask(t)}}))),
+    el('div',{class:'askrow'},[askTa,askBtn]),el('div',{class:'hint',text:'Answered by a separate Claude that can read your project. The running task is not interrupted.'})])}
 
 /* expandable log rows (drawer + side panel) */
 const expanded=new Set(),cache={};
@@ -255,9 +289,9 @@ $('dfilter').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)re
 function renderLog(p,by){const ev=S.events,b=$('dbody');
   [...$('dfilter').children].forEach(x=>{x.classList.toggle('on',x.dataset.f===dFilter);if(x.dataset.f==='step')x.disabled=!sel});
   if(dFilter==='step'&&!sel)dFilter='all';
-  const list=ev.filter(e=>dFilter==='all'||(dFilter==='note'?e.type==='note':((e.nodes||[]).includes(sel)||e.node===sel)));
+  const list=ev.filter(e=>e.type!=='qa'&&e.type!=='ask').filter(e=>dFilter==='all'||(dFilter==='note'?e.type==='note':((e.nodes||[]).includes(sel)||e.node===sel)));
   $('dcount').textContent=String(S.total||ev.length);$('dlive').classList.toggle('off',p.phase!=='running');
-  const last=ev[ev.length-1];$('dlatest').replaceChildren(...(last?[fmtT(last.ts)+'  ',...evText(last,by)].filter(Boolean):[]));
+  const last=ev.filter(e=>e.type!=='qa'&&e.type!=='ask').pop();$('dlatest').replaceChildren(...(last?[fmtT(last.ts)+'  ',...evText(last,by)].filter(Boolean):[]));
   const stick=b.scrollHeight-b.scrollTop-b.clientHeight<40,top=b.scrollTop;
   put(b,...(list.length?list.map(e=>logRow(e,by)):[el('div',{class:'dim',style:'padding:14px',text:'Nothing logged yet.'})]));
   b.scrollTop=stick?b.scrollHeight:top}

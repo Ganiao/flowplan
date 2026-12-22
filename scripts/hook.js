@@ -9,6 +9,7 @@ function summarize(t, i) {
 }
 
 function main(h) {
+  if (process.env.FLOWPLAN_SIDE) return; // Q&A helper session, not the run
   const id = C.currentId(); if (!id) return;
   const p = C.loadPlan(id);
   if (p.phase !== 'running') return;
