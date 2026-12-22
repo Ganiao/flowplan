@@ -74,6 +74,12 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono
 .lnk{color:var(--txt);text-decoration:none;font-weight:600;cursor:pointer}.lnk:hover{color:var(--accent)}
 .dim{color:var(--dim)}.back{margin-top:4px}
 
+
+.node .ktxt{font-size:10px;font-weight:700;letter-spacing:.07em}
+.node .emo{font-size:20px}.node .what{fill:var(--dim);font-size:12px}.node .what.res{fill:var(--done)}.node .what.now{fill:var(--running);font-family:var(--mono);font-size:11px}.node .what.bad{fill:var(--failed)}
+.node.k-you .box{stroke:#f59e0b}.node.k-you.pending .box{stroke:#f59e0b88}.node.k-you.done .box{stroke:var(--line)}
+#yourturn{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;background:#f59e0b;color:#1b1203;box-shadow:var(--shadow);z-index:2;max-width:calc(100% - 32px);font-size:13px}
+#yourturn.show{display:flex}#yourturn b{font-size:14px}#yourturn .e{font-size:22px}#yourturn .d{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* live log drawer */
 #drawer{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;flex-direction:column;background:var(--surface);border-top:1px solid var(--line);z-index:3;transition:height .2s ease;box-shadow:0 -6px 24px rgba(0,0,0,.12)}
 #drawer.open{height:44%}
@@ -129,24 +135,29 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono
     <div id="review"><div class="msg"><b>Review the plan</b><span id="reviewSub">Nothing runs until you approve.</span></div>
       <textarea id="fb" rows="1" placeholder="Notes for Claude (optional)"></textarea>
       <button id="reject">Request changes</button><button id="approve" class="primary">Approve &amp; run ▶</button></div>
+    <div id="yourturn"><span class="e" id="ytE">🙋</span><div style="min-width:0"><b id="ytT"></b><div class="d" id="ytD"></div></div></div>
     <div id="drawer"><div id="dhead"><span class="car">▶</span><span class="live off" id="dlive"></span><span class="ttl">Live log</span><span class="pill" id="dcount" style="padding:2px 8px">0</span>
       <div id="dlatest"></div><div class="seg" id="dfilter"><button data-f="all" class="on">All</button><button data-f="step">Selected step</button><button data-f="note">AI notes</button></div></div>
       <div id="dbody"></div></div>
     <div id="empty"><b>No plan yet</b><span>Ask Claude Code: <span class="chip">/flowplan your task</span></span></div>
     <div id="tools"><button id="zout" title="Zoom out">−</button><button id="zfit" title="Show whole plan (F)">Fit</button><button id="zfocus" title="Follow the running step">Follow</button><button id="zin" title="Zoom in">+</button></div>
-    <div id="legend"><span><i style="background:var(--pending)"></i>Pending</span><span><i style="background:var(--running)"></i>Running</span><span><i style="background:var(--done)"></i>Done</span><span><i style="background:var(--failed)"></i>Failed</span></div>
+    <div id="legend"></div>
   </div>
   <aside id="side"></aside>
 </div>
 <script>
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
-const W=232,H=74,GX=280,GY=94;
+const W=264,H=100,GX=316,GY=124;
 const ICONS={web:['c12,12,10','M2 12h20','M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z'],
  edit:['M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'],term:['m4 17 6-6-6-6','M12 19h8'],
  user:['c12,7,4','M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'],find:['c11,11,7','m21 21-4.3-4.3'],
  box:['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z','M3.3 7 12 12l8.7-5','M12 22V12'],
  check:['M20 6 9 17l-5-5'],x:['M18 6 6 18','m6 6 12 12'],skip:['M5 12h14','m13 6 6 6-6 6']};
 const kind=t=>{t=(t||'').toLowerCase();return /web|search|fetch|http|paper/.test(t)?'web':/edit|write|code|file|patch|xlsx|doc/.test(t)?'edit':/bash|run|test|shell|cmd|script/.test(t)?'term':/manual|human|you|user/.test(t)?'user':/read|grep|glob|find|explore/.test(t)?'find':'box'};
+const KINDS={research:['Research','#38bdf8','🔎'],build:['Build','#a78bfa','🛠️'],run:['Run','#fb923c','▶️'],test:['Test','#2dd4bf','🧪'],write:['Write','#facc15','📝'],decide:['Decide','#f472b6','🤔'],you:['Your turn','#f59e0b','🙋']};
+function nkind(n){if(n.kind&&KINDS[n.kind])return n.kind;const k=kind(n.tool),l=(n.label||'').toLowerCase();
+  if(k==='user'||/^you\b/.test(l))return'you';if(/test|verify|check/.test(l)&&k!=='user')return'test';if(/report|readme|doc|summary|write/.test(l))return'write';if(/decide|choose|pick/.test(l))return'decide';
+  return k==='web'||k==='find'?'research':k==='term'?'run':'build'}
 const STATUS={pending:'Pending',running:'Running',done:'Done',failed:'Failed',skipped:'Skipped'};
 let S=null,sel=null,view={x:0,y:0,k:1},userMoved=false,lastKey='',es=null,pinned=null,POS={};
 
@@ -174,7 +185,7 @@ function layout(nodes){const by={},kids={};nodes.forEach(n=>{by[n.id]=n;kids[n.i
   return pos}
 
 function render(){
-  const p=S&&S.plan;$('empty').style.display=p?'none':'flex';$('legend').style.display=p?'flex':'none';renderRuns();
+  const p=S&&S.plan;$('empty').style.display=p?'none':'flex';$('legend').style.display=p?'flex':'none';if(p){const used=[...new Set(p.nodes.map(nkind))];put($('legend'),...used.map(k=>el('span',{},[el('i',{style:`background:${KINDS[k][1]}`}),KINDS[k][0]])))}renderRuns();
   if(!p){put($('nodes'));put($('edges'));put($('side'));$('goal').textContent='No plan';return}
   document.title=(p.phase==='running'?'▶ ':p.phase==='awaiting_approval'?'● ':'')+'flowplan · '+(p.goal||'');
   $('goal').textContent=p.goal||'(untitled plan)';$('goal').title=p.goal||'';
@@ -191,18 +202,32 @@ function render(){
     const d=`M${x1},${y1} C${x1+m},${y1} ${x2-m},${y2} ${x2},${y2}`;
     if(cls==='active')for(let i=0;i<3;i++)pk.push(sv('circle',{class:'pkt',r:3.5},[sv('animateMotion',{dur:'1.3s',begin:(i*.43)+'s',repeatCount:'indefinite',path:d})]));
     return sv('path',{class:'edge '+cls,d})})),...pk);
-  put($('nodes'),...p.nodes.map((n,i)=>{const {x,y}=pos[n.id],st=n.status,k=kind(n.tool);
+  const lastTool={};S.events.forEach(e=>{if(e.type==='tool')(e.nodes||[]).forEach(id=>lastTool[id]=e)});
+  put($('nodes'),...p.nodes.map((n,i)=>{const {x,y}=pos[n.id],st=n.status,kd=nkind(n),[kl,kc,ke]=KINDS[kd];
     const time=st==='running'||n.endedAt?dur(n.startedAt,n.endedAt):'';
+    let what,wc='what';
+    if(st==='done'&&n.output){what='→ '+n.output.split('\n')[0];wc+=' res'}
+    else if(st==='failed'){what='✕ '+(n.output||'failed').split('\n')[0];wc+=' bad'}
+    else if(st==='running'&&lastTool[n.id]){const t=lastTool[n.id];what=t.tool+': '+(t.input||'').split('\n')[0];wc+=' now'}
+    else what=n.description||n.label;
     const badge=st==='done'||st==='failed'||st==='skipped'?sv('g',{class:'badge',transform:`translate(${W-6},6)`},[sv('circle',{r:10,fill:`var(--${st})`}),
       sv('g',{transform:'translate(-6,-6) scale(.5)',fill:'none',stroke:'#fff','stroke-width':3.5,'stroke-linecap':'round','stroke-linejoin':'round'},[icon(st==='done'?'check':st==='failed'?'x':'skip',1)])]):null;
-    return sv('g',{class:`node ${st}${sel===n.id?' sel':''}`,transform:`translate(${x},${y})`,on:{mousedown:e=>{e.stopPropagation();sel=n.id;render()}}},[
+    const kw=kl.length*6.6+18;
+    return sv('g',{class:`node ${st} k-${kd}${sel===n.id?' sel':''}`,transform:`translate(${x},${y})`,on:{mousedown:e=>{e.stopPropagation();sel=n.id;render()}}},[
       st==='running'?sv('rect',{class:'halo',x:-5,y:-5,width:W+10,height:H+10,rx:16,fill:'url(#gRun)',filter:'url(#glowB)'}):null,
       sv('rect',{class:'box',width:W,height:H,rx:12,filter:'url(#shadow)'}),
-      sv('rect',{class:'tile',x:13,y:17,width:40,height:40,rx:10}),
-      sv('g',{class:'ico',transform:'translate(22,26) scale(.92)'},[icon(k,1)]),
-      sv('text',{class:'title',x:66,y:33,text:trunc(n.label,22)},[sv('title',{text:n.label})]),
-      sv('text',{class:'meta',x:66,y:53,'data-id':n.id},[sv('tspan',{class:'st',fill:`var(--${st})`,text:STATUS[st]}),sv('tspan',{text:[n.tool,time].filter(Boolean).map(s=>' · '+s).join('')})]),
-      sv('text',{class:'num',x:W-14,y:H-10,'text-anchor':'end',text:String(i+1).padStart(2,'0')}),badge])}));
+      sv('path',{d:`M12,0 H${W-12} a12,12 0 0 1 12,12 V3 H0 V12 a12,12 0 0 1 12,-12z`,fill:kc,opacity:st==='pending'?.45:.9}),
+      sv('rect',{x:12,y:14,width:40,height:40,rx:10,fill:kc,opacity:.16}),
+      sv('text',{class:'emo',x:32,y:41,'text-anchor':'middle',text:n.icon||ke}),
+      sv('text',{class:'title',x:64,y:31,text:trunc(n.label,24)},[sv('title',{text:n.label})]),
+      sv('rect',{class:'kb',x:64,y:39,width:kw,height:17,rx:8.5,fill:kc,'fill-opacity':.16}),
+      sv('text',{class:'ktxt',x:64+kw/2,y:51,'text-anchor':'middle',fill:kc,text:kl.toUpperCase()}),
+      sv('text',{class:'meta',x:64+kw+8,y:51,'data-id':n.id},[sv('tspan',{class:'st',fill:`var(--${st})`,text:STATUS[st]}),sv('tspan',{text:time?' · '+time:''})]),
+      sv('line',{x1:12,x2:W-12,y1:66,y2:66,stroke:'var(--line)'}),
+      sv('text',{class:wc,x:14,y:86,text:trunc(what,40)},[sv('title',{text:what})]),
+      sv('text',{class:'num',x:W-12,y:31,'text-anchor':'end',text:String(i+1).padStart(2,'0')}),badge])}));
+  const yt=p.phase==='running'&&p.nodes.find(n=>n.status==='running'&&nkind(n)==='you');
+  $('yourturn').classList.toggle('show',!!yt);if(yt){$('ytE').textContent=yt.icon||'🙋';$('ytT').textContent='Your turn: '+yt.label;$('ytD').textContent=yt.description||'Claude is waiting for you to do this step.'}
   const key=p.id+':'+p.revision+':'+p.nodes.length;if(key!==lastKey){lastKey=key;userMoved=false;mode='auto'}
   if(!userMoved)fit();
   renderSide(p,by);renderLog(p,by)}
@@ -227,7 +252,7 @@ function renderSide(p,by){const ev=S.events,side=$('side'),n=sel&&by[sel];
   const calls=ev.filter(e=>(e.type==='tool'||e.type==='note')&&(e.nodes||[]).includes(n.id)),st=n.status;
   const af=document.activeElement===askTa,ss=askTa.selectionStart,se=askTa.selectionEnd;
   put(side,el('div',{class:'sec'},[el('button',{class:'back',text:'← Overview',on:{click:()=>{sel=null;render()}}})]),
-    el('div',{class:'sec'},[el('div',{class:'ph'},[el('div',{class:'tile-l'},[icon(kind(n.tool))]),el('div',{class:'t'},[el('h2',{text:n.label}),el('span',{class:'pill '+st,text:STATUS[st]})])])]),
+    el('div',{class:'sec'},[el('div',{class:'ph'},[el('div',{class:'tile-l',style:`background:${KINDS[nkind(n)][1]}29;font-size:22px`,text:n.icon||KINDS[nkind(n)][2]}),el('div',{class:'t'},[el('h2',{text:n.label}),el('span',{class:'pill '+st,text:STATUS[st]}),' ',el('span',{class:'pill',style:`color:${KINDS[nkind(n)][1]}`,text:KINDS[nkind(n)][0]})])])]),
     el('div',{class:'sec'},[el('div',{class:'kv'},[el('span',{class:'k',text:'Step'}),el('span',{text:`${p.nodes.indexOf(n)+1} of ${p.nodes.length}`}),
       el('span',{class:'k',text:'Tool'}),el('span',{},[n.tool?el('span',{class:'chip',text:n.tool}):'-']),
       el('span',{class:'k',text:'Depends on'}),el('span',{},n.after.length?n.after.flatMap((a,i)=>[i?', ':null,el('a',{class:'lnk',text:by[a].label,on:{click:()=>{sel=a;render()}}})]):['Start']),
@@ -335,6 +360,6 @@ $('approve').onclick=()=>decide('approve');$('reject').onclick=()=>decide('rejec
 function connect(){if(es)es.close();es=new EventSource('/api/stream'+(pinned?'?run='+pinned:''));
   es.onmessage=m=>{const n=JSON.parse(m.data);if(S&&n.run!==S.run){sel=null;lastKey=''}S=n;render()}}
 setDrawer(dOpen);connect();
-setInterval(()=>{if(!S||!S.plan)return;const p=S.plan;p.nodes.filter(n=>n.status==='running').forEach(n=>{const t=document.querySelector(`text.meta[data-id="${CSS.escape(n.id)}"] tspan:last-child`);if(t)t.textContent=[n.tool,dur(n.startedAt)].filter(Boolean).map(s=>' · '+s).join('')});
+setInterval(()=>{if(!S||!S.plan)return;const p=S.plan;p.nodes.filter(n=>n.status==='running').forEach(n=>{const t=document.querySelector(`text.meta[data-id="${CSS.escape(n.id)}"] tspan:last-child`);if(t)t.textContent=' · '+dur(n.startedAt)});
   if(p.phase==='running'){const s=p.nodes.map(n=>n.startedAt).filter(Boolean).sort()[0];if(s)$('elapsed').textContent=hum(Date.now()-Date.parse(s))}},1000);
 </script></body></html>

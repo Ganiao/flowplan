@@ -13,12 +13,14 @@ Explore only as much as needed to plan well. Then write a compact plan and pipe 
 ```bash
 node $F init - <<'EOF'
 {"goal":"<short goal>","nodes":[
- {"id":"a","label":"<≤24 chars>","tool":"WebSearch","description":"<what+done-criteria, 1 line>"},
- {"id":"b","label":"...","after":["a"]},
+ {"id":"a","label":"<≤24 chars>","icon":"📄","kind":"research","description":"<plain words, ≤40 chars>"},
+ {"id":"b","label":"...","icon":"🎥","kind":"you","after":["a"]},
  {"id":"c","label":"...","after":["a"]},
  {"id":"d","label":"...","after":["b","c"]}]}
 EOF
 ```
+- `icon`: one emoji that shows THIS step's subject (🎥 record videos, 📊 chart, 🧪 tests). `kind`: research|build|run|test|write|decide|you (`you` = the user must do it).
+- `description`: plain-language, ≤40 chars, readable by a non-coder (it's shown on the card).
 - 4–12 nodes, each one verifiable outcome. `after` = dependencies (independent branches allowed). Short ids.
 - **Where to show it:** if you have a built-in browser / preview pane tool (e.g. Claude desktop app's `Claude_Browser` navigate or preview tools), run `init --no-open -` and open `http://localhost:4747` in that pane so the user sees it inside the app. Otherwise plain `init -` opens their system browser.
 - Tell the user in ONE line: "Plan is in the viewer, approve to run." Don't restate the plan in chat.
@@ -32,8 +34,9 @@ EOF
 
 ## 3. Execute
 For each node in `next:` order:
-`node $F start <id> "<input, short>"` → do the work → `node $F done <id> "<result, 1–2 lines>"`
+`node $F start <id> "<input, short>"` → do the work → `node $F done <id> "<result: first line ≤40 chars, plain words>"`
 (or `fail <id> "<error>"` / `skip <id> "<why>"`). Tool calls are logged automatically by a hook; don't narrate them.
 - Optional `node $F note "<why, 1 line>"` only for real decisions (picked X over Y, changed approach, hit a blocker). Max ~1 per step.
+- `kind:you` step: start it, tell the user in chat exactly what to do, wait for them, then `done`.
 - Small unplanned step: `revise --keep-approval`. Big change of direction: `revise` (needs re-approval) and wait.
 - End: `node $F finish "<one-line summary>"`, then give the user a short result in chat.

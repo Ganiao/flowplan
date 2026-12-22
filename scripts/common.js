@@ -2,7 +2,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const ROOT = process.env.FLOWPLAN_HOME || path.join(os.homedir(), '.flowplan');
 const RUNS = path.join(ROOT, 'runs');
 const PORT = +process.env.FLOWPLAN_PORT || 4747;
-const VERSION = '4';
+const VERSION = '5';
 
 const ensure = () => fs.mkdirSync(RUNS, { recursive: true });
 const currentId = () => { try { return fs.readFileSync(path.join(ROOT, 'current'), 'utf8').trim() || null; } catch { return null; } };
