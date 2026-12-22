@@ -126,6 +126,11 @@ function setNode(status, field) {
       C.savePlan(id, p); C.appendEvent(id, { type: 'finish', phase: p.phase });
       console.log('ok ' + p.phase); break;
     }
+    case 'note': { // optional one-line reasoning note, attached to running step(s)
+      const [id, p] = cur();
+      C.appendEvent(id, { type: 'note', nodes: p.nodes.filter(n => n.status === 'running').map(n => n.id), text: C.clip(args.join(' '), 1000) });
+      console.log('ok'); break;
+    }
     case 'cancel': {
       const [id, p] = cur(); p.phase = 'cancelled'; C.savePlan(id, p); C.appendEvent(id, { type: 'finish', phase: 'cancelled' });
       console.log('ok cancelled'); break;
@@ -138,6 +143,6 @@ function setNode(status, field) {
     case 'open': await ensureServer(); openBrowser(`http://localhost:${C.PORT}/`); console.log('ok'); break;
     case 'serve': require('./server.js'); break;
     default:
-      console.log('usage: flow.js init|revise|wait|approve|reject|start|done|fail|skip|finish|cancel|status|open');
+      console.log('usage: flow.js init|revise|wait|approve|reject|start|done|fail|skip|note|finish|cancel|status|open');
   }
 })();

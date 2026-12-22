@@ -73,6 +73,26 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono
 .ev pre{margin-top:6px;max-height:100px;font-size:11px;padding:6px 8px}
 .lnk{color:var(--txt);text-decoration:none;font-weight:600;cursor:pointer}.lnk:hover{color:var(--accent)}
 .dim{color:var(--dim)}.back{margin-top:4px}
+
+/* live log drawer */
+#drawer{position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;flex-direction:column;background:var(--surface);border-top:1px solid var(--line);z-index:3;transition:height .2s ease;box-shadow:0 -6px 24px rgba(0,0,0,.12)}
+#drawer.open{height:44%}
+#dhead{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;cursor:pointer;user-select:none}
+#dhead .car{transition:transform .2s;color:var(--dim);font-size:11px}#drawer.open #dhead .car{transform:rotate(90deg)}
+#dhead .ttl{font-weight:600}#dlatest{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font:12px var(--mono)}
+.live{width:7px;height:7px;border-radius:50%;background:var(--running);animation:blink 1.2s infinite}.live.off{background:var(--faint);animation:none}
+.seg{display:flex;gap:2px;padding:2px;background:var(--card2);border-radius:8px}.seg button{border:none;background:none;padding:4px 10px;font-size:12px;font-weight:500;color:var(--dim);border-radius:6px}
+.seg button.on{background:var(--card);color:var(--txt);box-shadow:0 1px 2px rgba(0,0,0,.15)}.seg button:disabled{opacity:.4;cursor:default}
+#dbody{flex:1;overflow:auto;border-top:1px solid var(--line);font-size:12.5px}
+.lrow{border-bottom:1px solid var(--line)}.lrow .h{display:grid;grid-template-columns:70px 170px 1fr 18px;gap:10px;align-items:center;padding:7px 14px}
+.lrow.x .h{cursor:pointer}.lrow.x .h:hover{background:var(--card2)}.lrow.open .h{background:var(--card2)}
+.lrow time{color:var(--faint);font:11.5px var(--mono)}.lrow .stp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:12px}
+.lrow .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lrow .c .in{font:12px var(--mono);color:var(--dim);margin-left:6px}
+.lrow .tg{color:var(--faint);font-size:10px;transition:transform .15s}.lrow.open .tg{transform:rotate(90deg)}
+.lrow .det{padding:4px 14px 14px 94px;display:grid;gap:8px}.lrow .det .eyebrow{margin:4px 0 -2px}
+.lrow.note .c{color:var(--txt);font-style:italic}.lrow.note .h{box-shadow:inset 3px 0 0 #a855f7}.lrow.err .h{box-shadow:inset 3px 0 0 var(--failed)}
+.lrow.side .h{grid-template-columns:56px 1fr 14px;padding:7px 0}.lrow.side .det{padding:2px 0 12px}
+#tools,#legend{bottom:58px}#canvas.dopen #tools,#canvas.dopen #legend{display:none}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:3px solid var(--surface)}
 </style></head><body>
 <div id="app">
@@ -98,6 +118,9 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono
     <div id="review"><div class="msg"><b>Review the plan</b><span id="reviewSub">Nothing runs until you approve.</span></div>
       <textarea id="fb" rows="1" placeholder="Notes for Claude (optional)"></textarea>
       <button id="reject">Request changes</button><button id="approve" class="primary">Approve &amp; run ▶</button></div>
+    <div id="drawer"><div id="dhead"><span class="car">▶</span><span class="live off" id="dlive"></span><span class="ttl">Live log</span><span class="pill" id="dcount" style="padding:2px 8px">0</span>
+      <div id="dlatest"></div><div class="seg" id="dfilter"><button data-f="all" class="on">All</button><button data-f="step">Selected step</button><button data-f="note">AI notes</button></div></div>
+      <div id="dbody"></div></div>
     <div id="empty"><b>No plan yet</b><span>Ask Claude Code: <span class="chip">/flowplan your task</span></span></div>
     <div id="tools"><button id="zout" title="Zoom out">−</button><button id="zfit" title="Show whole plan (F)">Fit</button><button id="zfocus" title="Follow the running step">Follow</button><button id="zin" title="Zoom in">+</button></div>
     <div id="legend"><span><i style="background:var(--pending)"></i>Pending</span><span><i style="background:var(--running)"></i>Running</span><span><i style="background:var(--done)"></i>Done</span><span><i style="background:var(--failed)"></i>Failed</span></div>
@@ -171,13 +194,14 @@ function render(){
       sv('text',{class:'num',x:W-14,y:H-10,'text-anchor':'end',text:String(i+1).padStart(2,'0')}),badge])}));
   const key=p.id+':'+p.revision+':'+p.nodes.length;if(key!==lastKey){lastKey=key;userMoved=false;mode='auto'}
   if(!userMoved)fit();
-  renderSide(p,by)}
+  renderSide(p,by);renderLog(p,by)}
 
 function evRow(e,by){const lbl=id=>by[id]?by[id].label:id;
   if(e.type==='tool')return el('div',{class:'ev',style:`--dot:${e.error?'var(--failed)':'var(--line2)'}`},[el('div',{class:'row'},[el('div',{class:'w'},[el('span',{class:'chip',text:e.tool}),(e.nodes||[]).length?el('span',{class:'dim',text:'  in '+e.nodes.map(lbl).join(', ')}):null]),el('time',{text:fmtT(e.ts)})]),
     e.input?el('div',{class:'in',text:trunc(e.input,160)}):null]);
   if(e.type==='node')return el('div',{class:'ev',style:`--dot:var(--${e.status})`},[el('div',{class:'row'},[el('div',{class:'w'},[el('a',{class:'lnk',text:lbl(e.node),on:{click:()=>{sel=e.node;render()}}}),el('span',{class:'dim',text:' '+({running:'started',done:'finished',failed:'failed',skipped:'skipped'}[e.status]||e.status)})]),el('time',{text:fmtT(e.ts)})])]);
   if(e.type==='decision')return el('div',{class:'ev',style:'--dot:#f59e0b'},[el('div',{class:'row'},[el('div',{class:'w'},[el('b',{text:e.action==='approve'?'Plan approved':e.action==='reject'?'Changes requested':'Cancelled'})]),el('time',{text:fmtT(e.ts)})]),e.feedback?el('div',{class:'in',text:e.feedback}):null]);
+  if(e.type==='note')return el('div',{class:'ev',style:'--dot:#a855f7'},[el('div',{class:'row'},[el('div',{class:'w',style:'font-style:italic',text:'“'+trunc(e.text,140)+'”'}),el('time',{text:fmtT(e.ts)})])]);
   if(e.type==='plan')return el('div',{class:'ev',style:'--dot:var(--running)'},[el('div',{class:'row'},[el('div',{class:'w'},[el('b',{text:e.revision>1?`Plan revised (rev ${e.revision})`:'Plan created'})]),el('time',{text:fmtT(e.ts)})])]);
   if(e.type==='finish')return el('div',{class:'ev',style:`--dot:var(--${e.phase==='done'?'done':'failed'})`},[el('div',{class:'row'},[el('div',{class:'w'},[el('b',{text:'Run '+e.phase})]),el('time',{text:fmtT(e.ts)})])]);
   return null}
@@ -189,7 +213,7 @@ function renderSide(p,by){const ev=S.events,side=$('side'),n=sel&&by[sel];
       el('div',{class:'sec'},[el('div',{class:'grid4'},[['Done',c('done')+c('skipped'),'done'],['Running',c('running'),'running'],['Pending',c('pending'),'pending'],['Failed',c('failed'),'failed']].map(([l,v,s])=>el('div',{class:'cnt'},[el('b',{text:String(v),style:v&&s!=='pending'?`color:var(--${s})`:null}),el('span',{text:l})])))]),
       p.summary?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Summary'}),el('div',{class:'box2',text:p.summary})]):null,
       el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Timeline'}),recent.length?el('div',{class:'tl'},recent.map(e=>evRow(e,by))):el('div',{class:'dim',text:'Nothing yet.'})]));return}
-  const calls=ev.filter(e=>e.type==='tool'&&(e.nodes||[]).includes(n.id)).reverse(),st=n.status;
+  const calls=ev.filter(e=>(e.type==='tool'||e.type==='note')&&(e.nodes||[]).includes(n.id)),st=n.status;
   put(side,el('div',{class:'sec'},[el('button',{class:'back',text:'← Overview',on:{click:()=>{sel=null;render()}}})]),
     el('div',{class:'sec'},[el('div',{class:'ph'},[el('div',{class:'tile-l'},[icon(kind(n.tool))]),el('div',{class:'t'},[el('h2',{text:n.label}),el('span',{class:'pill '+st,text:STATUS[st]})])])]),
     el('div',{class:'sec'},[el('div',{class:'kv'},[el('span',{class:'k',text:'Step'}),el('span',{text:`${p.nodes.indexOf(n)+1} of ${p.nodes.length}`}),
@@ -200,8 +224,43 @@ function renderSide(p,by){const ev=S.events,side=$('side'),n=sel&&by[sel];
     n.description?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'What it does'}),el('div',{class:'box2',text:n.description})]):null,
     n.input?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:'Input'}),el('pre',{text:n.input})]):null,
     n.output?el('div',{class:'sec'},[el('div',{class:'eyebrow',text:st==='failed'?'Error':'Output'}),el('pre',{text:n.output,style:st==='failed'?'border-color:var(--failed)':null})]):null,
-    el('div',{class:'sec'},[el('div',{class:'eyebrow',text:`Tool calls · ${calls.length}`}),calls.length?el('div',{class:'tl'},calls.map(e=>el('div',{class:'ev',style:`--dot:${e.error?'var(--failed)':'var(--line2)'}`},[
-      el('div',{class:'row'},[el('div',{class:'w'},[el('span',{class:'chip',text:e.tool})]),el('time',{text:fmtT(e.ts)})]),e.input?el('div',{class:'in',text:e.input}):null,e.output?el('pre',{text:e.output}):null]))):el('div',{class:'dim',text:st==='pending'?'Not started yet.':'No tool calls recorded.'})]))}
+    el('div',{class:'sec'},[el('div',{class:'eyebrow',text:`What the AI did · ${calls.length}`}),calls.length?el('div',{},calls.map(e=>logRow(e,by,true))):el('div',{class:'dim',text:st==='pending'?'Not started yet.':'Nothing recorded.'})]))}
+
+/* expandable log rows (drawer + side panel) */
+const expanded=new Set(),cache={};
+const rkey=e=>(S&&S.run)+':'+e.i;
+function evText(e,by){const lbl=id=>by[id]?by[id].label:id;
+  if(e.type==='tool')return[el('span',{class:'chip',text:e.tool}),el('span',{class:'in',text:(e.input||'').split('\n')[0]})];
+  if(e.type==='note')return['“'+e.text+'”'];
+  if(e.type==='node')return[el('b',{text:lbl(e.node)}),el('span',{style:`color:var(--${e.status})`,text:' '+({running:'started',done:'finished',failed:'failed',skipped:'skipped'}[e.status]||e.status)})];
+  if(e.type==='decision')return[el('b',{text:e.action==='approve'?'Plan approved':e.action==='reject'?'Changes requested':'Cancelled'}),e.feedback?el('span',{class:'dim',text:' · '+e.feedback}):null];
+  if(e.type==='plan')return[el('b',{text:e.revision>1?`Plan revised (rev ${e.revision})`:'Plan created'})];
+  if(e.type==='finish')return[el('b',{text:'Run '+e.phase})];return[e.type]}
+function logRow(e,by,side){const k=rkey(e),open=expanded.has(k),f=cache[k]||e,x=e.type==='tool'||(e.type==='note'&&e.text&&e.text.length>90)||(e.type==='node'&&by[e.node]&&by[e.node].output&&e.status!=='running');
+  const steps=(e.nodes||(e.node?[e.node]:[])).map(id=>by[id]?by[id].label:id).join(', ');
+  const head=el('div',{class:'h',on:x?{click:()=>toggle(e)}:{}},[el('time',{text:fmtT(e.ts)}),side?null:el('div',{class:'stp',text:steps||'—',title:steps}),el('div',{class:'c'},evText(e,by)),el('span',{class:'tg',text:x?'▶':''})]);
+  let det=null;if(open&&x){
+    if(e.type==='tool')det=el('div',{class:'det'},[el('div',{class:'eyebrow',text:'Input'}),el('pre',{text:f.input||'(none)'}),el('div',{class:'eyebrow',text:'Output'}),el('pre',{text:f.output||'(no output)',style:e.error?'border-color:var(--failed)':null}),e.more&&!cache[k]?el('div',{class:'dim',text:'Loading full text…'}):null]);
+    else if(e.type==='note')det=el('div',{class:'det'},[el('div',{class:'box2',text:e.text})]);
+    else det=el('div',{class:'det'},[el('div',{class:'eyebrow',text:'Result'}),el('pre',{text:by[e.node].output})])}
+  return el('div',{class:`lrow${x?' x':''}${open?' open':''}${e.type==='note'?' note':''}${e.error?' err':''}${side?' side':''}`},[head,det])}
+async function toggle(e){const k=rkey(e);if(expanded.has(k)){expanded.delete(k);render();return}expanded.add(k);render();
+  if(e.more&&!cache[k]){try{cache[k]=await (await fetch('/api/event?i='+e.i+(pinned?'&run='+pinned:''))).json()}catch{}render()}}
+
+/* drawer */
+let dOpen=false,dFilter='all';try{dOpen=localStorage.getItem('fp-drawer')==='1'}catch{}
+function setDrawer(o){dOpen=o;$('drawer').classList.toggle('open',o);cv.classList.toggle('dopen',o);try{localStorage.setItem('fp-drawer',o?'1':'0')}catch{}if(!userMoved)setTimeout(fit,220);if(o)setTimeout(()=>{const b=$('dbody');b.scrollTop=b.scrollHeight},230)}
+$('dhead').onclick=e=>{if(e.target.closest('.seg'))return;setDrawer(!dOpen)};
+$('dfilter').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;dFilter=b.dataset.f;if(!dOpen)setDrawer(true);render()};
+function renderLog(p,by){const ev=S.events,b=$('dbody');
+  [...$('dfilter').children].forEach(x=>{x.classList.toggle('on',x.dataset.f===dFilter);if(x.dataset.f==='step')x.disabled=!sel});
+  if(dFilter==='step'&&!sel)dFilter='all';
+  const list=ev.filter(e=>dFilter==='all'||(dFilter==='note'?e.type==='note':((e.nodes||[]).includes(sel)||e.node===sel)));
+  $('dcount').textContent=String(S.total||ev.length);$('dlive').classList.toggle('off',p.phase!=='running');
+  const last=ev[ev.length-1];$('dlatest').replaceChildren(...(last?[fmtT(last.ts)+'  ',...evText(last,by)].filter(Boolean):[]));
+  const stick=b.scrollHeight-b.scrollTop-b.clientHeight<40,top=b.scrollTop;
+  put(b,...(list.length?list.map(e=>logRow(e,by)):[el('div',{class:'dim',style:'padding:14px',text:'Nothing logged yet.'})]));
+  b.scrollTop=stick?b.scrollHeight:top}
 
 function renderRuns(){const r=$('runs');const opts=[el('option',{value:'',text:'● Follow latest'})].concat((S?S.runs:[]).map(x=>{const d=x.id.slice(0,12);return el('option',{value:x.id,text:`${d.slice(6,8)}/${d.slice(4,6)} ${d.slice(8,10)}:${d.slice(10,12)} · ${trunc(x.goal||'',30)}`})}));
   r.replaceChildren(...opts);r.value=pinned||''}
@@ -212,20 +271,20 @@ const cv=$('canvas');function apply(){$('world').setAttribute('transform',`trans
 let mode='auto';
 function fit(){const ps=Object.values(POS);if(!ps.length)return;const c=cv.getBoundingClientRect();if(c.width<50||c.height<50)return;
   const top=$('review').classList.contains('show')?80:24,w=Math.max(...ps.map(p=>p.x))+W,h=Math.max(...ps.map(p=>p.y))+H;
-  let k=Math.max(.35,Math.min(1.1,(c.width-64)/w,(c.height-top-72)/h));
+  const bot=$('drawer').offsetHeight+60;let k=Math.max(.35,Math.min(1.1,(c.width-64)/w,(c.height-top-bot)/h));
   const run=S&&S.plan?S.plan.nodes.filter(n=>n.status==='running').map(n=>POS[n.id]).filter(Boolean):[];
-  if(mode==='auto'&&k<.8&&run.length){k=Math.min(1,(c.height-top-72)/h);k=Math.max(k,.8);
-    const cx=run.reduce((a,p)=>a+p.x,0)/run.length+W/2;view.k=k;view.x=c.width/2-cx*k;view.y=top+(c.height-top-56-h*k)/2;$('zfit').textContent='Fit';apply();return}
-  view.k=k;view.x=(c.width-w*k)/2;view.y=top+(c.height-top-56-h*k)/2;apply()}
+  if(mode==='auto'&&k<.8&&run.length){k=Math.min(1,(c.height-top-bot)/h);k=Math.max(k,.8);
+    const cx=run.reduce((a,p)=>a+p.x,0)/run.length+W/2;view.k=k;view.x=c.width/2-cx*k;view.y=top+(c.height-top-bot+16-h*k)/2;$('zfit').textContent='Fit';apply();return}
+  view.k=k;view.x=(c.width-w*k)/2;view.y=top+(c.height-top-bot+16-h*k)/2;apply()}
 let drag=null;
-cv.onmousedown=e=>{if(e.target.closest('#review,#tools,#legend'))return;drag={x:e.clientX-view.x,y:e.clientY-view.y,moved:0};cv.classList.add('drag')};
+cv.onmousedown=e=>{if(e.target.closest('#review,#tools,#legend,#drawer'))return;drag={x:e.clientX-view.x,y:e.clientY-view.y,moved:0};cv.classList.add('drag')};
 addEventListener('mousemove',e=>{if(!drag)return;view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;if(++drag.moved>2)userMoved=true;apply()});
 addEventListener('mouseup',()=>{if(drag&&drag.moved<3&&sel){sel=null;render()}drag=null;cv.classList.remove('drag')});
 function zoom(f,cx,cy){const r=cv.getBoundingClientRect();cx??=r.width/2;cy??=r.height/2;const k=Math.min(3,Math.max(.2,view.k*f));view.x=cx-(cx-view.x)*k/view.k;view.y=cy-(cy-view.y)*k/view.k;view.k=k;userMoved=true;apply()}
-cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoom(e.deltaY<0?1.1:1/1.1,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+cv.addEventListener('wheel',e=>{if(e.target.closest('#drawer'))return;e.preventDefault();const r=cv.getBoundingClientRect();zoom(e.deltaY<0?1.1:1/1.1,e.clientX-r.left,e.clientY-r.top)},{passive:false});
 $('zin').onclick=()=>zoom(1.2);$('zout').onclick=()=>zoom(1/1.2);$('zfit').onclick=()=>{userMoved=false;mode='all';fit()};
 $('zfocus').onclick=()=>{userMoved=false;mode='auto';fit()};
-addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;if(e.key==='f'){userMoved=false;mode='all';fit()}if(e.key==='Escape'&&sel){sel=null;render()}});
+addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;if(e.key==='f'){userMoved=false;mode='all';fit()}if(e.key==='Escape'&&sel){sel=null;render()}if(e.key==='l')setDrawer(!dOpen);});
 new ResizeObserver(()=>{if(!userMoved)fit()}).observe(cv);
 
 /* theme */
@@ -241,7 +300,7 @@ $('approve').onclick=()=>decide('approve');$('reject').onclick=()=>decide('rejec
 /* live data */
 function connect(){if(es)es.close();es=new EventSource('/api/stream'+(pinned?'?run='+pinned:''));
   es.onmessage=m=>{const n=JSON.parse(m.data);if(S&&n.run!==S.run){sel=null;lastKey=''}S=n;render()}}
-connect();
+setDrawer(dOpen);connect();
 setInterval(()=>{if(!S||!S.plan)return;const p=S.plan;p.nodes.filter(n=>n.status==='running').forEach(n=>{const t=document.querySelector(`text.meta[data-id="${CSS.escape(n.id)}"] tspan:last-child`);if(t)t.textContent=[n.tool,dur(n.startedAt)].filter(Boolean).map(s=>' · '+s).join('')});
   if(p.phase==='running'){const s=p.nodes.map(n=>n.startedAt).filter(Boolean).sort()[0];if(s)$('elapsed').textContent=hum(Date.now()-Date.parse(s))}},1000);
 </script></body></html>

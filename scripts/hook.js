@@ -5,7 +5,7 @@ let d = '';
 process.stdin.on('data', c => d += c).on('end', () => { try { main(JSON.parse(d)); } catch {} process.exit(0); });
 
 function summarize(t, i) {
-  return C.clip(i.command || i.file_path || i.query || i.url || i.pattern || i.description || i.prompt || i, 200);
+  return C.clip(i.command || i.file_path || i.query || i.url || i.pattern || i.description || i.prompt || i, 2000);
 }
 
 function main(h) {
@@ -19,5 +19,5 @@ function main(h) {
   const nodes = p.nodes.filter(n => n.status === 'running').map(n => n.id);
   const r = h.tool_response;
   const err = r && typeof r === 'object' && (r.is_error || r.error || r.interrupted);
-  C.appendEvent(id, { type: 'tool', nodes, tool: h.tool_name, input: summarize(h.tool_name, i), output: C.clip(r, 400), error: !!err });
+  C.appendEvent(id, { type: 'tool', nodes, tool: h.tool_name, input: summarize(h.tool_name, i), output: C.clip(r && typeof r === 'object' && (r.stdout != null || r.stderr) ? [r.stdout, r.stderr].filter(Boolean).join('\n') : r, 8000), error: !!err });
 }

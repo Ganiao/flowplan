@@ -34,5 +34,6 @@ EOF
 For each node in `next:` order:
 `node $F start <id> "<input, short>"` → do the work → `node $F done <id> "<result, 1–2 lines>"`
 (or `fail <id> "<error>"` / `skip <id> "<why>"`). Tool calls are logged automatically by a hook; don't narrate them.
+- Optional `node $F note "<why, 1 line>"` only for real decisions (picked X over Y, changed approach, hit a blocker). Max ~1 per step.
 - Small unplanned step: `revise --keep-approval`. Big change of direction: `revise` (needs re-approval) and wait.
 - End: `node $F finish "<one-line summary>"`, then give the user a short result in chat.

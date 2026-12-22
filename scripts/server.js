@@ -7,7 +7,12 @@ function state(run) {
   const id = run || C.currentId();
   if (!id) return { run: null, plan: null, events: [], runs: C.listRuns() };
   let plan = null; try { plan = C.loadPlan(id); } catch {}
-  return { run: id, follow: !run, plan, events: C.readEvents(id).slice(-500), runs: C.listRuns() };
+  const ev = C.readEvents(id).map((e, i) => {
+    const o = { ...e, i };
+    for (const [k, n] of [['input', 220], ['output', 320]]) if (o[k] && o[k].length > n) { o[k] = o[k].slice(0, n) + '…'; o.more = true; }
+    return o;
+  });
+  return { run: id, follow: !run, plan, events: ev.slice(-600), total: ev.length, runs: C.listRuns() };
 }
 function sig(run) {
   const id = run || C.currentId(); if (!id) return 'none';
@@ -20,6 +25,10 @@ http.createServer((req, res) => {
   const u = url.parse(req.url, true), run = u.query.run || null;
   if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html' }); return fs.createReadStream(html).pipe(res); }
   if (u.pathname === '/api/ping') return json(res, 200, { ok: 1 });
+  if (u.pathname === '/api/event') {
+    const id = run || C.currentId(), e = id && C.readEvents(id)[+u.query.i];
+    return e ? json(res, 200, e) : json(res, 404, { error: 'not found' });
+  }
   if (u.pathname === '/api/state') return json(res, 200, state(run));
   if (u.pathname === '/api/stream') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
